@@ -1,10 +1,13 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>RepoMap · Source explorer</title><body><main>
-<header><i>⌘</i><strong>RepoMap</strong><small> / 0.1.0</small><span class="tag push">● LOCAL</span><button id="theme">Light mode</button></header>
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src blob:; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>RepoMap · Source explorer</title><body><main>
+<header><i>⌘</i><strong>RepoMap</strong><small> / 0.2.0</small><span class="tag push">● LOCAL</span><button id="theme">Light mode</button></header>
 <div class="row intro"><div><span class="tag">DEPENDENCY EXPLORER</span><h1>Trace the imports.</h1><p>Explore local JavaScript, TypeScript and Python modules.</p></div>
-<button class="primary push" id="pick">Choose folder →</button><input type="file" hidden id="folder" webkitdirectory multiple><button id="demo">Load demo</button></div>
+<button class="primary push" id="pick">Choose folder →</button><input type="file" hidden id="folder" webkitdirectory multiple><button id="cancel" hidden>Cancel scan</button><button id="demo">Load demo</button></div>
 <div class="row tools"><strong id="stats" aria-live="polite"></strong><div class="push row"><button id="minus" aria-label="Zoom out">−</button><button id="zoom">100%</button><button id="plus" aria-label="Zoom in">+</button><select id="format" aria-label="Export format"><option>SVG</option><option>PNG</option><option>JSON</option></select><button id="export">Export ↓</button></div></div>
-<div class="layout"><aside><input type="search" id="search" placeholder="Find a file…" aria-label="Find a file"><div id="list"></div></aside>
-<section><div id="canvas"></div><div class="legend row"><small>Source → import</small><small class="warn">Orange = cycle</small><button class="push" id="all">Overview</button></div></section></div>
+<div class="layout"><aside><input type="search" id="search" placeholder="Find a file…" aria-label="Find a file"><div class="row"><button id="cycleOnly" aria-pressed="false">Cycles only</button><small id="matches"></small></div><div id="list"></div></aside>
+<section><div id="canvas"></div><div class="legend row"><small>Source → import</small><small class="warn">Orange = cycle</small><button class="push" id="prev" aria-label="Previous graph page">←</button><small id="page"></small><button id="next" aria-label="Next graph page">→</button><button id="all">Overview</button></div></section></div>
 <p id="notice" role="status"></p><section id="details"></section>
 <footer>Read-only · No uploads · Static estimates only. JSON includes paths for all scanned files. Images show the current graph.</footer></main>
 <script src="graph.js"></script><script src="app.js"></script></body></html>

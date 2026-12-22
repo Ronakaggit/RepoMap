@@ -30,7 +30,7 @@ function imports(file,src){
      }
    }
  }else{
-   const clean=src.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/[^\n]*/gm,'')
+   const clean=src.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,s=>s.startsWith('/')?' ':s)
    const re=/\b(?:import\s*(?:\(\s*)?|require\s*\(\s*|from\s*)['"](\.{1,2}\/[^'"\n]+)['"]/g
    for(const [,name] of clean.matchAll(re)){
      const path=join([...base,name])
@@ -49,28 +49,72 @@ function resolveImport(ref,files){
 // Tarjan's algorithm groups mutually reachable files.
 function components(nodes,adj){
  const order=new Map(),low=new Map(),stack=[],active=new Set(),groups=[]
- function visit(v){
+ const frames=[]
+ function enter(v){
    low.set(v,order.size);order.set(v,order.size);active.add(v);stack.push(v)
-   for(const w of adj.get(v)){
-     if(!order.has(w)){visit(w);low.set(v,Math.min(low.get(v),low.get(w)))}
-     else if(active.has(w))low.set(v,Math.min(low.get(v),order.get(w)))
-   }
-   if(order.get(v)===low.get(v)){
-     const group=[]
-     let w
-     do{w=stack.pop();active.delete(w);group.push(w)}while(w!==v)
-     groups.push(group.sort())
+   frames.push({v,next:adj.get(v).values()})
+ }
+ for(const root of nodes){
+   if(order.has(root))continue
+   enter(root)
+   while(frames.length){
+     const {v,next}=frames.at(-1)
+     const {done,value:w}=next.next()
+     if(!done){
+       if(!order.has(w))enter(w)
+       else if(active.has(w))low.set(v,Math.min(low.get(v),order.get(w)))
+       continue
+     }
+     frames.pop()
+     if(frames.length){
+       const parent=frames.at(-1).v
+       low.set(parent,Math.min(low.get(parent),low.get(v)))
+     }
+     if(order.get(v)===low.get(v)){
+       const group=[]
+       let member
+       do{member=stack.pop();active.delete(member);group.push(member)}while(member!==v)
+       groups.push(group.sort())
+     }
    }
  }
- for(const v of nodes)if(!order.has(v))visit(v)
  return groups
+}
+const limits={files:10000,bytes:128*1024*1024,each:2*1024*1024,refs:100000}
+async function scan(files,progress=()=>{},cancelled=()=>false){
+ const refs=new Map()
+ let bytes=0,skipped=0,ignored=0,examined=0,count=0
+ for(const file of files){
+   if(cancelled())return null
+   const full=file.webkitRelativePath||file.name
+   const path=full.slice(full.indexOf('/')+1)
+   if(!eligible(path)){ignored++;continue}
+   if(file.size>limits.each||bytes+file.size>limits.bytes||refs.size>=limits.files){skipped++;continue}
+   try{
+     const parsed=imports(path,await file.text())
+     if(cancelled())return null
+     bytes+=file.size
+     if(count+parsed.size>limits.refs){skipped++;continue}
+     count+=parsed.size
+     refs.set(path,parsed)
+   }catch{skipped++}
+   if(++examined%100===0){
+     progress(refs.size)
+     await new Promise(resolve=>setTimeout(resolve,0))
+   }
+ }
+ if(cancelled())return null
+ const result=graph(refs)
+ result.scan={bytes,ignored,skipped,partial:skipped>0}
+ return result
 }
 function graph(files){
  const nodes=[...files.keys()].sort()
  const edges=[],adj=new Map(),unresolved=[]
  for(const file of nodes){
    const deps=new Set()
-   for(const ref of imports(file,files.get(file))){
+   const source=files.get(file)
+   for(const ref of typeof source==='string'?imports(file,source):source){
      const dep=resolveImport(ref,files)
      if(dep)deps.add(dep)
      else if(ref.startsWith('js:'))unresolved.push([file,ref.slice(3)])
@@ -89,8 +133,7 @@ function graph(files){
  return {nodes,edges,cycles,unresolved,levels:nodes.map(n=>level.get(n))}
 }
 function eligible(path){
- return !/(^|\/)(node_modules|dist|build|coverage|vendor|venv|__pycache__|\.([^/]+))\//i.test(path)&&
+ return !/(^|\/)(node_modules|target|dist|build|coverage|vendor|venv|__pycache__|\.([^/]+))\//i.test(path)&&
  !/(\.min\.js|\.d\.ts)$/.test(path)&&[...ext,'.py'].some(e=>path.endsWith(e))
 }
-if(typeof module!=='undefined')module.exports={graph,eligible}
-
+if(typeof module!=='undefined')module.exports={graph,eligible,scan,limits}

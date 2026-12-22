@@ -35,3 +35,37 @@ test('400 node chain',()=>{
  assert.equal(Math.max(...g.levels),399)
 })
 
+
+const {scan,limits}=require('./graph')
+test('10000 files in one deep cycle',()=>{
+ const size=10000
+ const items=new Map(Array.from({length:size},(_,i)=>[i+'.js',"import './"+((i+1)%size)+"'"]))
+ const g=graph(items)
+ assert.equal(g.cycles.length,1)
+ assert.equal(g.cycles[0].length,size)
+})
+test('directed acyclic chain with 10000 levels',()=>{
+ const g=graph(new Map(Array.from({length:10000},(_,i)=>[i+'.js',i===9999?'':"import './"+(i+1)+"'"])))
+ assert.equal(g.levels[0],9999)
+ assert.deepEqual(g.cycles,[])
+})
+test('scan counts excluded, unreadable and oversized files',async()=>{
+ const f={size:1,name:'file.js',text:async()=>''}
+ const g=await scan([f,{...f,name:'.env'},{...f,name:'big.ts',size:limits.each+1},{...f,name:'bad.js',text:async()=>{throw Error()}}])
+ assert.equal(g.scan.skipped,2)
+ assert.equal(g.scan.ignored,1)
+ assert.ok(g.scan.partial)
+ assert.equal(await scan([f],()=>{},()=>true),null)
+})
+test('scan 10001 files and report truncation',async()=>{
+ const g=await scan(Array.from({length:10001},(_,i)=>({name:i+'.js',size:1,text:async()=>''})))
+ assert.equal(g.nodes.length,10000)
+ assert.equal(g.scan.skipped,1)
+})
+test('ignore inline comments',()=>assert.deepEqual(parse({'a.js':"let a=1 // require('./a')"}).cycles,[]))
+
+test("browser privacy defaults",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"index.html"),"utf8")
+ for(const directive of ["default-src 'none'","base-uri 'none'","form-action 'none'","connect-src 'none'","no-referrer"])assert.ok(html.includes(directive),directive)
+ assert.doesNotMatch(html,/<script(?! src="[\w.-]+\.js")/i)
+})

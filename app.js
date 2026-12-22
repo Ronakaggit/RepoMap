@@ -7,7 +7,7 @@ const sample=new Map([
  ['store.ts',"import './cache'; import './api'"],['cache.ts',"import './store'"],
  ['api.ts',"import './format'"],['metrics.ts',"import './api'"]
 ])
-let data,focusFile='',scale=1,serial=0,label='',note='',cycleIndex,visible
+let page=0,onlyCycles=false,filtered=[],data,focusFile='',scale=1,serial=0,label='',note='',cycleIndex,visible
 function html(parent,tag,value){
  const node=document.createElement(tag)
  node.textContent=value
@@ -18,13 +18,24 @@ function fileButton(parent,path){
  const button=html(parent,'button',path)
  if(path===focusFile)button.className='active'
  else if(cycleIndex.has(path))button.className='warn'
- button.onclick=()=>{focusFile=path;draw()}
+ button.onclick=()=>{focusFile=path;page=0;draw()}
 }
 function listing(){
  const list=$('list')
  list.replaceChildren()
  const query=$('search').value.toLowerCase()
- for(const path of data.nodes)if(path.toLowerCase().includes(query))fileButton(list,path)
+ filtered=data.nodes.filter(path=>(!onlyCycles||cycleIndex.has(path))&&path.toLowerCase().includes(query))
+ $('matches').textContent=filtered.length+' found'
+ let index=0
+ function more(){
+   const end=Math.min(index+100,filtered.length)
+   while(index<end)fileButton(list,filtered[index++])
+   if(index<filtered.length){
+     const b=html(list,'button','Show more')
+     b.onclick=()=>{b.remove();more()}
+   }
+ }
+ more()
  if(!list.childElementCount)html(list,'small','No matching files')
 }
 function renderDetails(){
@@ -36,15 +47,21 @@ function renderDetails(){
    for(const [i,title] of ['Imports','Imported by'].entries()){
      const related=data.edges.filter(e=>e[i]===focusFile).map(e=>e[1-i])
      html(d,'h3',title+' · '+related.length)
-     for(const path of related)fileButton(d,path)
+     for(const path of related.slice(0,100))fileButton(d,path)
+     if(related.length>100)html(d,'p','First 100 listed. Page through the diagram for more.')
    }
    const missing=data.unresolved.filter(e=>e[0]===focusFile)
    if(missing.length)html(d,'p','Unresolved relative paths: '+missing.map(e=>e[1]).join(', '))
  }
+ if(!focusFile&&data.cycles.flat().length>100){
+   html(d,'p','Use Cycles only to search all cycle members. Select a file to see its group.')
+   return
+ }
  for(const [i,group] of data.cycles.entries()){
    if(focusFile&&!group.includes(focusFile))continue
    html(d,'h3','Cycle group '+(i+1)).className='warn'
-   for(const file of group)fileButton(d,file)
+   for(const file of group.slice(0,100))fileButton(d,file)
+   if(group.length>100)html(d,'small','Showing first 100 of '+group.length)
  }
 }
 function svgEl(parent,tag,attrs,text){
@@ -66,8 +83,15 @@ function draw(){
  const canvas=$('canvas')
  canvas.replaceChildren()
  const edges=focusFile?data.edges.filter(e=>e.includes(focusFile)):data.edges
- const paths=focusFile?[...new Set([focusFile,...edges.flat()])]:data.nodes
- visible=paths.slice(0,60)
+ const paths=focusFile?[...new Set(edges.flat())].filter(n=>n!==focusFile):filtered
+ const batch=focusFile?59:60
+ const pages=Math.max(1,Math.ceil(paths.length/batch))
+ page=Math.max(0,Math.min(page,pages-1))
+ visible=paths.slice(page*batch,(page+1)*batch)
+ if(focusFile)visible.unshift(focusFile)
+ $('page').textContent=(page+1)+' / '+pages
+ $('prev').disabled=page===0
+ $('next').disabled=page>=pages-1
  const columns=new Map(),position=new Map()
  const outgoing=new Set(edges.filter(e=>e[0]===focusFile).map(e=>e[1]))
  for(const path of visible){
@@ -107,18 +131,19 @@ function draw(){
    const name=path.split('/').pop(),dir=path.slice(0,-name.length)||'root'
    for(const [s,dy,size,tint] of [[name,-2,13,'ink'],[dir,15,11,'dim']])
      svgEl(g,'text',{x:11,y:dy,fill:color(tint),'font-family':'monospace','font-size':size},s.length>19?'…'+s.slice(-18):s)
-   g.onclick=()=>{focusFile=path;draw()}
+   g.onclick=()=>{focusFile=path;page=0;draw()}
    g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}}
  }
- const limited=paths.length>60||drawn.length>200
- $('notice').textContent=note+' '+(limited?'View limited to 60 files and 200 links. Select a file for its neighborhood.':'')
- $('stats').textContent=label+' · '+data.nodes.length+' files · '+data.edges.length+' imports · '+data.cycles.length+' cycle groups'
+ const limited=pages>1||drawn.length>200
+ $('notice').textContent=note+' '+(limited?'Showing '+visible.length+' files and up to 200 links per page. Select a file to trace imports across pages.':'')
+ $('stats').textContent=label+' · '+data.nodes.length+' files · '+data.edges.length+' imports · '+data.cycles.length+(data.cycles.length===1?' cycle group':' cycle groups')
  zoom(scale)
  canvas.scrollLeft=0
  canvas.scrollTop=Math.max(0,(height*scale-canvas.clientHeight)/2)
 }
 function load(files,name,message=''){
- data=graph(files)
+ data=files instanceof Map?graph(files):files
+ page=0;onlyCycles=false;$('cycleOnly').classList.remove('active');$('cycleOnly').setAttribute('aria-pressed','false')
  cycleIndex=new Map()
  data.cycles.forEach((group,i)=>group.forEach(path=>cycleIndex.set(path,i)))
  focusFile='';label=name;note=message;scale=1;$('search').value=''
@@ -129,22 +154,29 @@ $('folder').onchange=async e=>{
  const files=[...e.target.files]
  e.target.value=''
  if(!files.length)return
- const job=++serial,chosen=new Map()
- let bytes=0,skipped=0
+ const job=++serial
+ $('cancel').hidden=false
  $('notice').textContent='Reading local files…'
- for(const file of files){
-   if(job!==serial)return
-   const path=file.webkitRelativePath.split('/').slice(1).join('/')
-   if(!eligible(path))continue
-   if(file.size>512000||bytes+file.size>12000000||chosen.size>=400){skipped++;continue}
-   try{chosen.set(path,await file.text());bytes+=file.size}catch{skipped++}
- }
- if(job!==serial)return
- load(chosen,'Folder',(chosen.size?'':'No supported files read. ')+(skipped?skipped+' source files skipped due to limits or read errors.':''))
+ try{
+   const result=await scan(files,n=>$('notice').textContent='Read '+n+' source files…',()=>job!==serial)
+   if(!result||job!==serial)return
+   const {skipped,ignored}=result.scan
+   load(result,'Folder',(result.nodes.length?'':'No supported files read. ')+(skipped?'Partial scan: '+skipped+' files exceeded limits or could not be read. ':'')+ignored+' non-source or excluded files ignored.')
+ }catch{$('notice').textContent='Scan failed. Try a smaller source folder.'}
+ finally{if(job===serial)$('cancel').hidden=true}
 }
-$('search').oninput=listing
-$('demo').onclick=()=>{serial++;load(sample,'Demo')}
-$('all').onclick=()=>{focusFile='';draw()}
+$('cancel').onclick=()=>{serial++;$('cancel').hidden=true;$('notice').textContent='Scan cancelled. Previous results retained.'}
+$('search').oninput=()=>{page=0;focusFile='';draw()}
+$('cycleOnly').onclick=()=>{
+ onlyCycles=!onlyCycles
+ $('cycleOnly').classList.toggle('active',onlyCycles)
+ $('cycleOnly').setAttribute('aria-pressed',String(onlyCycles))
+ $('search').oninput()
+}
+$('prev').onclick=()=>{page--;draw()}
+$('next').onclick=()=>{page++;draw()}
+$('demo').onclick=()=>{serial++;$('cancel').hidden=true;load(sample,'Demo')}
+$('all').onclick=()=>load(data,label,note)
 $('theme').onclick=()=>{$('theme').textContent=document.body.classList.toggle('light')?'Dark mode':'Light mode';draw()}
 $('plus').onclick=()=>zoom(scale+.2)
 $('minus').onclick=()=>zoom(scale-.2)
@@ -176,4 +208,3 @@ $('export').onclick=async()=>{
  }catch{$('notice').textContent='PNG export failed. Try SVG.'}finally{URL.revokeObjectURL(url)}
 }
 load(sample,'Demo')
-
