@@ -69,3 +69,15 @@ test("browser privacy defaults",()=>{
  for(const directive of ["default-src 'none'","base-uri 'none'","form-action 'none'","connect-src 'none'","no-referrer"])assert.ok(html.includes(directive),directive)
  assert.doesNotMatch(html,/<script(?! src="[\w.-]+\.js")/i)
 })
+test('reject ambiguous paths and limit repeated file reads',async()=>{
+ const {scan,limits}=require('./graph')
+ for(const path of ['../a.js','src/../a.js','a//b.js','src/\u202efile.ts','C:/a.py','a\n.js'])assert.equal(eligible(path),false)
+ let calls=0
+ const item={name:'one.js',size:1,text:async()=>{calls++;return ''}}
+ const result=await scan([item,item,{...item,name:'two.js',size:-1}])
+ assert.equal(calls,1)
+ assert.equal(result.scan.skipped,2)
+ const unreadable={name:'bad.js',size:limits.each,text:async()=>{throw Error()}}
+ const bad=await scan(Array(70).fill(unreadable))
+ assert.equal(bad.scan.bytes,limits.bytes)
+})

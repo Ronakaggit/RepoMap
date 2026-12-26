@@ -89,11 +89,13 @@ async function scan(files,progress=()=>{},cancelled=()=>false){
    const full=file.webkitRelativePath||file.name
    const path=full.slice(full.indexOf('/')+1)
    if(!eligible(path)){ignored++;continue}
-   if(file.size>limits.each||bytes+file.size>limits.bytes||refs.size>=limits.files){skipped++;continue}
+   if(refs.has(path) || !Number.isSafeInteger(file.size) || file.size<0 || file.size>limits.each||bytes+file.size>limits.bytes||refs.size>=limits.files){skipped++;continue}
    try{
-     const parsed=imports(path,await file.text())
-     if(cancelled())return null
      bytes+=file.size
+     const source=await file.text()
+     if(cancelled())return null
+     const parsed=imports(path,source)
+     if(cancelled())return null
      if(count+parsed.size>limits.refs){skipped++;continue}
      count+=parsed.size
      refs.set(path,parsed)
@@ -133,6 +135,8 @@ function graph(files){
  return {nodes,edges,cycles,unresolved,levels:nodes.map(n=>level.get(n))}
 }
 function eligible(path){
+  if(typeof path!=='string' || path.length>4096 || /[\\:\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(path) ||
+     path.split('/').some(part=>!part || part==='.' || part==='..'))return false
  return !/(^|\/)(node_modules|target|dist|build|coverage|vendor|venv|__pycache__|\.([^/]+))\//i.test(path)&&
  !/(\.min\.js|\.d\.ts)$/.test(path)&&[...ext,'.py'].some(e=>path.endsWith(e))
 }
