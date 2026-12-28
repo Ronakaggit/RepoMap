@@ -87,12 +87,16 @@ async function scan(files,progress=()=>{},cancelled=()=>false){
  for(const file of files){
    if(cancelled())return null
    const full=file.webkitRelativePath||file.name
-   const path=full.slice(full.indexOf('/')+1)
+   if(typeof full!=='string'||full.startsWith('/')||full.split('/').some(p=>p==='.'||p==='..')){
+     skipped++;continue
+   }
+   const path=file.webkitRelativePath?full.slice(full.indexOf('/')+1):full
    if(!eligible(path)){ignored++;continue}
    if(refs.has(path) || !Number.isSafeInteger(file.size) || file.size<0 || file.size>limits.each||bytes+file.size>limits.bytes||refs.size>=limits.files){skipped++;continue}
    try{
      bytes+=file.size
      const source=await file.text()
+     if(typeof source!=='string'||source.length>file.size||source.includes('\0')){skipped++;continue}
      if(cancelled())return null
      const parsed=imports(path,source)
      if(cancelled())return null

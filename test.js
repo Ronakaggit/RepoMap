@@ -81,3 +81,20 @@ test('reject ambiguous paths and limit repeated file reads',async()=>{
  const bad=await scan(Array(70).fill(unreadable))
  assert.equal(bad.scan.bytes,limits.bytes)
 })
+
+test('skip binary, inconsistent or ambiguous input without parsing it',async()=>{
+ const file={name:'a.ts',size:3,text:async()=>'x\0y'}
+ const g=await scan([file,{...file,name:'b.js',text:async()=>'long'},
+   {...file,webkitRelativePath:'../outside.js'}, {...file,webkitRelativePath:'/absolute.py'},
+   {...file,name:'real.js',text:async()=>'abc'}])
+ assert.equal(g.scan.skipped,4)
+ assert.deepEqual(g.nodes,['real.js'])
+})
+
+test('browser entry points keep untrusted text out of HTML sinks and token storage',()=>{
+ const fs=require('node:fs')
+ for(const file of ['graph.js', 'app.js']){
+   const code=fs.readFileSync(require.resolve('./'+file),'utf8')
+   assert.doesNotMatch(code,/\b(?:innerHTML|outerHTML|insertAdjacentHTML|localStorage|sessionStorage|eval)\b|document\.write\s*\(/,file)
+ }
+})
