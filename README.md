@@ -4,6 +4,12 @@ Explore the local imports in a JavaScript, TypeScript or Python project. Everyth
 
 [Open the live demo](https://ronakaggit.github.io/RepoMap/) · [Download the source](https://github.com/Ronakaggit/RepoMap/archive/refs/heads/main.zip)
 
+## Try a sample without sharing your files
+
+[Open the demo](https://ronakaggit.github.io/RepoMap/). Select **Load demo**, then **Cycles only**. Select `store.ts` to see its connection to `cache.ts`. Each imports the other. Choose **Overview** to return to the graph.
+
+If the result differs, [report a bug](https://github.com/Ronakaggit/RepoMap/issues/new?template=bug_report.md) with a fictional example. Keep real logs, credentials and private paths out of public issues. For security concerns, follow [SECURITY.md](SECURITY.md).
+
 ## Start
 
 For offline use, extract the ZIP and open **index.html** in Edge or Chrome. The demo contains a circular dependency between store.ts and cache.ts. Select either node to inspect imports and callers. Choose Overview to return, or Choose folder to analyze a local source tree. The folder picker may call this an upload. The app reads selected files locally.
